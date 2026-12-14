@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#05040d">
+<meta name="description" content="Geometría Sonora: tus dedos dibujan figuras geométricas que suenan.">
+<title>Geometría Sonora</title>
+<style>
+  :root {
+    --bg: #05040d;
+    --fg: #eaf6ff;
+    --muted: #8a93b8;
+    --neon: #00e5ff;
+    --neon2: #ff2bd6;
+    --glass: rgba(14, 14, 32, 0.55);
+    --border: rgba(255, 255, 255, 0.12);
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; height: 100%; width: 100%; overflow: hidden;
+    background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Segoe UI", Roboto, sans-serif;
+    overscroll-behavior: none; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #stage { position: fixed; inset: 0; }
+  #video, #canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #video { object-fit: cover; background: #000; opacity: 0.85; }
+  #video.mirror { transform: scaleX(-1); }
+  #canvas { pointer-events: none; }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: fixed; left: 0; right: 0; top: calc(var(--safe-top) + 10px);
+    display: flex; justify-content: center; pointer-events: none; z-index: 5;
+  }
+  .pill {
+    display: flex; align-items: center; gap: 12px;
+    padding: 8px 16px; border-radius: 999px;
+    background: var(--glass); border: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    font-size: 15px; letter-spacing: 0.02em;
+  }
+  #fingerCount {
+    font-size: 26px; font-weight: 700; min-width: 1.2ch; text-align: center;
+    color: var(--neon); text-shadow: 0 0 10px var(--neon), 0 0 22px var(--neon);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.12em; }
+  #shapeName { font-weight: 600; min-width: 8ch; }
+  .sep { width: 1px; height: 22px; background: var(--border); }
+  #figCount { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+
+  #status {
+    position: fixed; left: 50%; top: calc(var(--safe-top) + 64px); transform: translateX(-50%);
+    z-index: 5; display: none; align-items: center; gap: 10px; font-size: 14px;
+  }
+  #status.show { display: flex; }
+
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: calc(var(--safe-bottom) + 96px);
+    text-align: center; font-size: 13px; color: var(--muted); z-index: 5;
+    pointer-events: none; transition: opacity 0.6s; text-shadow: 0 1px 4px #000;
+  }
+
+  /* ---------- Barra inferior ---------- */
+  #bar {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(var(--safe-bottom) + 14px); z-index: 6;
+    display: flex; gap: 14px; padding: 10px 14px; border-radius: 28px;
+    background: var(--glass); border: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  }
+  #bar button {
+    width: 56px; height: 56px; border-radius: 18px; border: 1px solid var(--border);
+    background: rgba(255,255,255,0.04); color: var(--fg); display: grid; place-items: center;
+    cursor: pointer; touch-action: manipulation; transition: transform 0.12s, background 0.2s, box-shadow 0.2s;
+  }
+  #bar button:active { transform: scale(0.9); background: rgba(0, 229, 255, 0.18); }
+  #bar button svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  #bar button.on { color: var(--neon2); box-shadow: 0 0 14px rgba(255, 43, 214, 0.45); border-color: rgba(255, 43, 214, 0.5); }
+  #bar[hidden], #hud[hidden], #hint[hidden] { display: none; }
+
+  /* ---------- Pantallas superpuestas ---------- */
+  .screen {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: calc(var(--safe-top) + 24px) 28px calc(var(--safe-bottom) + 24px);
+    text-align: center;
+    background:
+      radial-gradient(120% 70% at 50% 0%, rgba(0, 229, 255, 0.14), transparent 60%),
+      radial-gradient(120% 70% at 50% 100%, rgba(255, 43, 214, 0.14), transparent 60%),
+      var(--bg);
+  }
+  .screen[hidden] { display: none; }
+  h1 {
+    font-size: 40px; line-height: 1.05; margin: 0 0 10px; font-weight: 800; letter-spacing: -0.02em;
+    background: linear-gradient(90deg, #00e5ff, #a46bff 50%, #ff2bd6);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    filter: drop-shadow(0 0 18px rgba(164, 107, 255, 0.45));
+  }
+  .lead { color: var(--muted); font-size: 16px; line-height: 1.45; max-width: 340px; margin: 0 0 28px; }
+  .logo { width: 132px; height: 132px; margin-bottom: 18px; }
+  .logo polygon, .logo polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; }
+  .logo .p1 { stroke: #00e5ff; filter: drop-shadow(0 0 6px #00e5ff); animation: spin 14s linear infinite; transform-origin: 66px 66px; }
+  .logo .p2 { stroke: #ff2bd6; filter: drop-shadow(0 0 6px #ff2bd6); animation: spin 9s linear infinite reverse; transform-origin: 66px 66px; }
+  .logo .p3 { stroke: #ffe14d; filter: drop-shadow(0 0 6px #ffe14d); animation: spin 20s linear infinite; transform-origin: 66px 66px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .big-btn {
+    appearance: none; border: 0; cursor: pointer; touch-action: manipulation;
+    font: inherit; font-size: 22px; font-weight: 700; letter-spacing: 0.04em; color: #05040d;
+    padding: 20px 56px; border-radius: 999px;
+    background: linear-gradient(90deg, #00e5ff, #ff2bd6);
+    box-shadow: 0 0 24px rgba(0, 229, 255, 0.55), 0 0 48px rgba(255, 43, 214, 0.35);
+    transition: transform 0.12s;
+  }
+  .big-btn:active { transform: scale(0.95); }
+  .big-btn:disabled { opacity: 0.5; }
+  .howto {
+    margin-top: 30px; display: grid; gap: 8px; font-size: 14px; color: var(--muted);
+    text-align: left; max-width: 330px;
+  }
+  .howto b { color: var(--fg); font-weight: 600; }
+  .small { font-size: 12px; color: var(--muted); margin-top: 18px; min-height: 1.2em; }
+
+  .spinner {
+    width: 18px; height: 18px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,0.15); border-top-color: var(--neon);
+    animation: spin 0.8s linear infinite;
+  }
+  .spinner.lg { width: 44px; height: 44px; border-width: 3px; margin-bottom: 18px; }
+
+  #errorScreen h2 { color: #ff4f7b; text-shadow: 0 0 14px rgba(255, 79, 123, 0.6); margin: 0 0 12px; font-size: 26px; }
+  #errorMsg { color: var(--fg); line-height: 1.5; max-width: 360px; font-size: 15px; }
+  #errorMsg ol { text-align: left; padding-left: 20px; color: var(--muted); }
+  #errorMsg li { margin: 4px 0; }
+
+  #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 20; transition: opacity 0.35s; }
+  #flash.on { opacity: 0.85; transition: none; }
+
+  #toast {
+    position: fixed; left: 50%; bottom: calc(var(--safe-bottom) + 130px); transform: translateX(-50%) translateY(10px);
+    z-index: 21; opacity: 0; transition: opacity 0.3s, transform 0.3s; pointer-events: none; font-size: 14px;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div id="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="canvas"></canvas>
+</div>
+
+<div id="hud" hidden>
+  <div class="pill">
+    <span class="hud-label">Dedos</span>
+    <span id="fingerCount">0</span>
+    <span class="sep"></span>
+    <span id="shapeName">—</span>
+    <span class="sep"></span>
+    <span id="figCount">0/15</span>
+  </div>
+</div>
+
+<div id="status" class="pill"><div class="spinner"></div><span id="statusText">Cargando modelo…</span></div>
+
+<div id="hint" hidden>Pellizca 🤏 para soltar la figura · Puño ✊ 1 s para borrar</div>
+
+<nav id="bar" hidden>
+  <button id="btnFlip" aria-label="Cambiar cámara" title="Cambiar cámara">
+    <svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><path d="M9.5 13.5a2.5 2.5 0 0 0 4.6 1.3M14.5 12.5a2.5 2.5 0 0 0-4.6-1.3"/><path d="M14.3 15.6l-.2-.8.8-.2M9.7 10.4l-.2.8.8.2"/></svg>
+  </button>
+  <button id="btnMute" aria-label="Silenciar" title="Silenciar">
+    <svg id="icoSound" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+    <svg id="icoMuted" viewBox="0 0 24 24" style="display:none"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/></svg>
+  </button>
+  <button id="btnClear" aria-label="Borrar todo" title="Borrar todo">
+    <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>
+  </button>
+  <button id="btnPhoto" aria-label="Tomar foto" title="Tomar foto">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/></svg>
+  </button>
+</nav>
+
+<!-- Pantalla de inicio -->
+<section id="startScreen" class="screen">
+  <svg class="logo" viewBox="0 0 132 132" aria-hidden="true">
+    <polygon class="p1" points="66,14 115,50 96,108 36,108 17,50"/>
+    <polygon class="p2" points="66,30 101,92 31,92"/>
+    <polyline class="p3" points="40,66 92,66"/>
+  </svg>
+  <h1>Geometría<br>Sonora</h1>
+  <p class="lead">Tus dedos son los vértices. Cada figura tiene su propia nota.</p>
+  <button id="btnStart" class="big-btn">Empezar</button>
+  <div id="modelState" class="small"></div>
+  <div class="howto">
+    <div>✌️ <b>2–5 dedos</b> = línea, triángulo, cuadrilátero, pentágono</div>
+    <div>🙌 <b>Dos manos</b> = figuras de hasta 10 lados</div>
+    <div>🤏 <b>Pellizco</b> = suelta la figura y la deja flotando</div>
+    <div>✊ <b>Puño 1 segundo</b> = borra todas las figuras</div>
+    <div>🔊 Sube el volumen (y quita el modo silencio)</div>
+  </div>
+</section>
+
+<!-- Pantalla de carga -->
+<section id="loadingScreen" class="screen" hidden>
+  <div class="spinner lg"></div>
+  <div id="loadingText">Preparando…</div>
+</section>
+
+<!-- Pantalla de error -->
+<section id="errorScreen" class="screen" hidden>
+  <h2 id="errorTitle">Sin acceso a la cámara</h2>
+  <div id="errorMsg"></div>
+  <button id="btnRetry" class="big-btn" style="margin-top:26px">Reintentar</button>
+</section>
+
+<div id="flash"></div>
+<div id="toast" class="pill"></div>
+
+<script type="module">
+// =====================================================================
+//  Geometría Sonora
+//  MediaPipe HandLandmarker + Canvas 2D + Web Audio API
+// =====================================================================
+
+const MP_VERSION = '1.4.0';
+const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+
+// ---------------------------------------------------------------------
+//  Constantes
+// ---------------------------------------------------------------------
+const DETECT_INTERVAL = 1000 / 30;     // ~30 fps de detección
+const MAX_FIGURES = 15;
+const FIST_HOLD_MS = 1000;
+const PINCH_COOLDOWN_MS = 700;
+const MAX_DPR = 2;                     // límite para mantener 60 fps con glow
+
+const TIPS = [4, 8, 12, 16, 20];
+const FINGER_NAMES = ['Pulgar', 'Índice', 'Medio', 'Anular', 'Meñique'];
+const FINGER_COLORS = ['#ff5a36', '#ffe14d', '#3dff8b', '#00e5ff', '#ff2bd6'];
+const HAND_BONES = [
+  [0,1],[1,2],[2,3],[3,4], [0,5],[5,6],[6,7],[7,8], [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16], [13,17],[17,18],[18,19],[19,20], [0,17]
+];
+const SHAPE_NAMES = { 0: '—', 1: 'Punto', 2: 'Línea', 3: 'Triángulo', 4: 'Cuadrilátero', 5: 'Pentágono',
+  6: 'Hexágono', 7: 'Heptágono', 8: 'Octágono', 9: 'Eneágono', 10: 'Decágono' };
+// Color neón según número de lados
+const SIDE_COLORS = { 2: '#00e5ff', 3: '#ff2bd6', 4: '#7cff3a', 5: '#ffe14d', 6: '#ff8a1f',
+  7: '#a46bff', 8: '#2bffc6', 9: '#ff4f7b', 10: '#9fd8ff' };
+
+// Do mayor pentatónica: C D E G A (semitonos desde C)
+const PENTA = [0, 2, 4, 7, 9];
+const C4 = 261.6256;
+
+// ---------------------------------------------------------------------
+//  DOM
+// ---------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+const ui = {
+  hud: $('hud'), bar: $('bar'), hint: $('hint'), status: $('status'), statusText: $('statusText'),
+  fingerCount: $('fingerCount'), shapeName: $('shapeName'), figCount: $('figCount'),
+  start: $('startScreen'), loading: $('loadingScreen'), loadingText: $('loadingText'),
+  error: $('errorScreen'), errorTitle: $('errorTitle'), errorMsg: $('errorMsg'),
+  modelState: $('modelState'), flash: $('flash'), toast: $('toast'),
+};
+
+// ---------------------------------------------------------------------
+//  Estado
+// ---------------------------------------------------------------------
+let W = 0, H = 0, DPR = 1, playBottom = 0;
+let facing = 'user';
+let stream = null;
+let landmarker = null;
+let modelPromise = null;
+let running = false;
+let lastDetect = -1, lastVideoTime = -1;
+let hands = [];                 // manos suavizadas y su estado de gestos
+let live = null;                // figura en vivo {pts, sides, cx, cy, size, color, freq, wave}
+let liveHistory = [];           // historial corto para recuperar la figura previa al pellizco
+let figures = [];               // figuras soltadas
+let effects = [];               // ondas/destellos
+let lastPinchRelease = 0;
+let fist = null;                // {start, x, y}
+let lastFrame = performance.now();
+let hudCache = {};
+
+// =====================================================================
+//  Utilidades geométricas
+// =====================================================================
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const dist3 = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+function polygonArea(pts) {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j].x + pts[i].x) * (pts[j].y - pts[i].y);
+  return Math.abs(a / 2);
+}
+function centroid(pts) {
+  let x = 0, y = 0;
+  for (const p of pts) { x += p.x; y += p.y; }
+  return { x: x / pts.length, y: y / pts.length };
+}
+// Ordena los vértices por ángulo alrededor del centro → polígono simple
+function sortByAngle(pts) {
+  const c = centroid(pts);
+  return pts.slice().sort((a, b) => Math.atan2(a.y - c.y, a.x - c.x) - Math.atan2(b.y - c.y, b.x - c.x));
+}
+// Coordenadas normalizadas del video → píxeles CSS de pantalla (object-fit: cover + espejo)
+function toScreen(nx, ny) {
+  const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+  const s = Math.max(W / vw, H / vh);
+  const ox = (W - vw * s) / 2, oy = (H - vh * s) / 2;
+  let x = nx * vw * s + ox;
+  const y = ny * vh * s + oy;
+  if (facing === 'user') x = W - x;
+  return { x, y };
+}
+
+// =====================================================================
+//  Canvas y tamaño
+// =====================================================================
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  DPR = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+  canvas.width = Math.round(W * DPR);
+  canvas.height = Math.round(H * DPR);
+  const r = ui.bar.hidden ? null : ui.bar.getBoundingClientRect();
+  playBottom = r && r.height ? r.top - 6 : H;
+  for (const f of figures) { f.x = clamp(f.x, 0, W); f.y = clamp(f.y, 0, playBottom); }
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 250));
+resize();
+
+// =====================================================================
+//  AUDIO
+// =====================================================================
+const audio = {
+  ctx: null, master: null, muted: false, live: null, activePlucks: 0,
+};
+
+function initAudio() {
+  if (audio.ctx) { audio.ctx.resume?.(); return; }
+  // iOS 16.4+: que suene aunque el interruptor de silencio esté activado
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}
+
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC({ latencyHint: 'interactive' });
+  audio.ctx = ac;
+
+  // Cadena de salida: master → compresor → limitador → destino
+  const master = ac.createGain();
+  master.gain.value = 0.9;
+  const comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -20; comp.knee.value = 8; comp.ratio.value = 6;
+  comp.attack.value = 0.005; comp.release.value = 0.2;
+  const limiter = ac.createDynamicsCompressor();
+  limiter.threshold.value = -3; limiter.knee.value = 0; limiter.ratio.value = 20;
+  limiter.attack.value = 0.001; limiter.release.value = 0.08;
+  master.connect(comp); comp.connect(limiter); limiter.connect(ac.destination);
+  audio.master = master;
+
+  // Reverb sintética (ruido con caída exponencial)
+  const rev = ac.createConvolver();
+  rev.buffer = makeImpulse(ac, 2.2, 3);
+  const revGain = ac.createGain(); revGain.gain.value = 0.28;
+  rev.connect(revGain); revGain.connect(master);
+  audio.reverb = rev;
+
+  // Voz en vivo: un oscilador por tipo de onda, mezclados con crossfade (sin clics)
+  const voiceGain = ac.createGain(); voiceGain.gain.value = 0;
+  const filter = ac.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 8000; filter.Q.value = 2;
+  const panner = ac.createStereoPanner ? ac.createStereoPanner() : null;
+  filter.connect(voiceGain);
+  if (panner) { voiceGain.connect(panner); panner.connect(master); panner.connect(rev); }
+  else { voiceGain.connect(master); voiceGain.connect(rev); }
+
+  const oscs = {};
+  for (const type of ['sine', 'triangle', 'square', 'sawtooth']) {
+    const o = ac.createOscillator(); o.type = type; o.frequency.value = C4;
+    const g = ac.createGain(); g.gain.value = 0;
+    // Nivelar la sonoridad percibida de cada onda
+    const trim = ac.createGain(); trim.gain.value = { sine: 1, triangle: 0.9, square: 0.38, sawtooth: 0.5 }[type];
+    o.connect(trim); trim.connect(g); g.connect(filter);
+    o.start();
+    oscs[type] = { o, g };
+  }
+  // Segundo diente de sierra levemente desafinado para engordar el pentágono+
+  const o2 = ac.createOscillator(); o2.type = 'sawtooth'; o2.detune.value = 9; o2.frequency.value = C4;
+  const o2g = ac.createGain(); o2g.gain.value = 0;
+  o2.connect(o2g); o2g.connect(filter); o2.start();
+  oscs.saw2 = { o: o2, g: o2g };
+
+  audio.live = { oscs, voiceGain, filter, panner, wave: null };
+  if (ac.state !== 'running') ac.resume();
+}
+
+function makeImpulse(ac, seconds, decay) {
+  const len = Math.floor(ac.sampleRate * seconds);
+  const buf = ac.createBuffer(2, len, ac.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+  }
+  return buf;
+}
+
+function waveForSides(sides) {
+  if (sides <= 2) return 'sine';
+  if (sides === 3) return 'triangle';
+  if (sides === 4) return 'square';
+  return 'sawtooth';
+}
+// Nota: lados → grado de la escala pentatónica; altura → octava
+function noteFor(sides, cy) {
+  const idx = clamp(sides, 2, 10) - 2;
+  const semis = PENTA[idx % 5] + 12 * Math.floor(idx / 5);
+  const yf = clamp(cy / (playBottom || H), 0, 1);
+  const octave = yf < 1 / 3 ? 1 : yf < 2 / 3 ? 0 : -1;     // más arriba = más agudo
+  return C4 * Math.pow(2, (semis + 12 * octave) / 12);
+}
+
+function updateLiveAudio(shape) {
+  const L = audio.live; if (!L) return;
+  const ac = audio.ctx, t = ac.currentTime;
+  if (!shape || shape.sides < 2) {
+    L.voiceGain.gain.setTargetAtTime(0, t, 0.08);
+    return;
+  }
+  const wave = shape.wave;
+  for (const type of ['sine', 'triangle', 'square', 'sawtooth']) {
+    L.oscs[type].g.gain.setTargetAtTime(type === wave ? 1 : 0, t, 0.04);
+    L.oscs[type].o.frequency.setTargetAtTime(shape.freq, t, 0.03);
+  }
+  L.oscs.saw2.g.gain.setTargetAtTime(wave === 'sawtooth' ? 0.35 : 0, t, 0.04);
+  L.oscs.saw2.o.frequency.setTargetAtTime(shape.freq, t, 0.03);
+
+  // Área → volumen
+  const vol = 0.04 + 0.36 * clamp(Math.sqrt(shape.size) * 1.8, 0, 1);
+  L.voiceGain.gain.setTargetAtTime(vol, t, 0.08);
+  // Filtro lowpass: abierto para ondas simples, más oscuro/dinámico para el diente de sierra
+  const cutoff = wave === 'sawtooth' ? 500 + 3500 * clamp(shape.size * 4, 0, 1) : 9000;
+  L.filter.frequency.setTargetAtTime(cutoff, t, 0.06);
+  if (L.panner) L.panner.pan.setTargetAtTime(clamp((shape.cx / W) * 2 - 1, -1, 1) * 0.6, t, 0.08);
+}
+
+// Golpe corto con envolvente ADSR
+function pluck(freq, wave, velocity = 0.3, pan = 0) {
+  const ac = audio.ctx;
+  if (!ac || audio.muted || audio.activePlucks > 12) return;
+  const t = ac.currentTime + 0.005;
+  const A = 0.005, D = 0.12, S = 0.3, R = 0.45, HOLD = 0.04;
+  const peak = clamp(velocity, 0.02, 0.6);
+
+  const o = ac.createOscillator(); o.type = wave; o.frequency.value = freq;
+  const env = ac.createGain();
+  env.gain.setValueAtTime(0, t);
+  env.gain.linearRampToValueAtTime(peak, t + A);                          // Attack
+  env.gain.setTargetAtTime(peak * S, t + A, D / 3);                        // Decay → Sustain
+  env.gain.setTargetAtTime(0, t + A + D + HOLD, R / 4);                    // Release
+  const f = ac.createBiquadFilter(); f.type = 'lowpass';
+  f.frequency.setValueAtTime(wave === 'sawtooth' || wave === 'square' ? 4200 : 9000, t);
+  f.frequency.setTargetAtTime(900, t + A, 0.12);
+  o.connect(f); f.connect(env);
+  let out = env;
+  if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); env.connect(p); out = p; }
+  out.connect(audio.master); out.connect(audio.reverb);
+  o.start(t); o.stop(t + A + D + HOLD + R * 2);
+  audio.activePlucks++;
+  o.onended = () => { audio.activePlucks--; try { out.disconnect(); } catch (_) {} };
+}
+
+// Barrido descendente de ruido para "borrar todo"
+function whoosh() {
+  const ac = audio.ctx; if (!ac || audio.muted) return;
+  const t = ac.currentTime;
+  const len = Math.floor(ac.sampleRate * 0.9);
+  const buf = ac.createBuffer(1, len, ac.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const src = ac.createBufferSource(); src.buffer = buf;
+  const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
+  f.frequency.setValueAtTime(3000, t); f.frequency.exponentialRampToValueAtTime(200, t + 0.8);
+  const g = ac.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.35, t + 0.05); g.gain.setTargetAtTime(0, t + 0.15, 0.2);
+  src.connect(f); f.connect(g); g.connect(audio.master); g.connect(audio.reverb);
+  src.start(t); src.stop(t + 0.9);
+}
+
+function setMuted(m) {
+  audio.muted = m;
+  if (audio.ctx) audio.master.gain.setTargetAtTime(m ? 0 : 0.9, audio.ctx.currentTime, 0.05);
+  $('btnMute').classList.toggle('on', m);
+  $('icoSound').style.display = m ? 'none' : '';
+  $('icoMuted').style.display = m ? '' : 'none';
+}
+
+// iOS puede suspender/interrumpir el audio: reanudarlo en cualquier toque o al volver
+const resumeAudio = () => { if (audio.ctx && audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {}); };
+document.addEventListener('touchend', resumeAudio, { passive: true });
+document.addEventListener('click', resumeAudio);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    resumeAudio();
+    if (running && video.paused) video.play().catch(() => {});
+  } else if (audio.live) {
+    audio.live.voiceGain.gain.setTargetAtTime(0, audio.ctx.currentTime, 0.02);
+  }
+});
+
+// =====================================================================
+//  MODELO (MediaPipe HandLandmarker)
+// =====================================================================
+function loadModel() {
+  if (modelPromise) return modelPromise;
+  ui.modelState.textContent = 'Descargando modelo de manos…';
+  modelPromise = (async () => {
+    const { FilesetResolver, HandLandmarker } = await import(`${MP_BASE}/vision_bundle.mjs`);
+    const fileset = await FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.6,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+    let lm;
+    try { lm = await HandLandmarker.createFromOptions(fileset, opts('GPU')); }
+    catch (e) { console.warn('GPU no disponible, usando CPU', e); lm = await HandLandmarker.createFromOptions(fileset, opts('CPU')); }
+    landmarker = lm;
+    ui.modelState.textContent = 'Modelo listo ✓';
+    ui.status.classList.remove('show');
+    return lm;
+  })();
+  modelPromise.catch((e) => {
+    console.error(e);
+    modelPromise = null;
+    ui.modelState.textContent = 'No se pudo descargar el modelo. Revisa tu conexión.';
+    ui.statusText.textContent = 'Error al cargar el modelo — toca para reintentar';
+    ui.status.classList.add('show');
+    ui.status.querySelector('.spinner').style.display = 'none';
+  });
+  return modelPromise;
+}
+ui.status.addEventListener('click', () => {
+  if (landmarker) return;
+  ui.status.querySelector('.spinner').style.display = '';
+  ui.statusText.textContent = 'Cargando modelo…';
+  loadModel().catch(() => {});
+});
+ui.status.style.pointerEvents = 'auto';
+
+// =====================================================================
+//  CÁMARA
+// =====================================================================
+async function startCamera(face) {
+  if (!window.isSecureContext) {
+    const e = new Error('insecure'); e.name = 'InsecureContext'; throw e;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    const e = new Error('nomedia'); e.name = 'NotSupportedError'; throw e;
+  }
+  stopCamera();
+  const s = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: face }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+  });
+  stream = s;
+  facing = face;
+  video.srcObject = s;
+  video.classList.toggle('mirror', face === 'user');
+  await video.play().catch(() => {});
+  if (!video.videoWidth) await new Promise((r) => video.addEventListener('loadedmetadata', r, { once: true }));
+  hands = []; liveHistory = [];
+  lastVideoTime = -1;
+}
+function stopCamera() {
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+}
+
+function showCameraError(err) {
+  const name = err && err.name;
+  let title = 'Sin acceso a la cámara', html = '';
+  if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') {
+    title = 'Permiso de cámara denegado';
+    html = `<p>Geometría Sonora necesita la cámara para ver tus manos. Las imágenes <b>no salen de tu teléfono</b>.</p>
+      <ol>
+        <li>En Safari, toca el botón <b>aA</b> (o el ícono de ajustes) en la barra de direcciones.</li>
+        <li>Elige <b>Configuración del sitio web</b> → <b>Cámara</b> → <b>Permitir</b>.</li>
+        <li>O ve a <b>Ajustes › Apps › Safari › Cámara</b> y selecciona <b>Preguntar</b> o <b>Permitir</b>.</li>
+        <li>Vuelve aquí y toca <b>Reintentar</b>.</li>
+      </ol>`;
+  } else if (name === 'InsecureContext' || name === 'NotSupportedError') {
+    title = 'Se necesita HTTPS';
+    html = `<p>El navegador solo permite usar la cámara en páginas seguras (<b>https://</b>) o en <b>localhost</b>.</p>
+      <p>Abre la versión publicada en GitHub Pages o usa un túnel HTTPS (ver README).</p>`;
+  } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    title = 'No se encontró cámara';
+    html = `<p>No hay una cámara disponible con esa configuración.</p>`;
+  } else if (name === 'NotReadableError' || name === 'AbortError') {
+    title = 'La cámara está ocupada';
+    html = `<p>Otra app o pestaña está usando la cámara. Ciérrala y vuelve a intentarlo.</p>`;
+  } else {
+    html = `<p>No se pudo iniciar la cámara.</p><p style="color:var(--muted);font-size:13px">${(err && (err.name + ': ' + err.message)) || err}</p>`;
+  }
+  ui.errorTitle.textContent = title;
+  ui.errorMsg.innerHTML = html;
+  ui.start.hidden = true; ui.loading.hidden = true; ui.error.hidden = false;
+}
+
+// =====================================================================
+//  ARRANQUE (requiere un toque del usuario en iOS)
+// =====================================================================
+async function begin() {
+  initAudio();                                  // ¡síncrono, dentro del gesto!
+  ui.start.hidden = true; ui.error.hidden = true;
+  ui.loading.hidden = false; ui.loadingText.textContent = 'Encendiendo cámara…';
+  loadModel().catch(() => {});
+  try {
+    await startCamera(facing);
+  } catch (err) {
+    console.error(err);
+    showCameraError(err);
+    return;
+  }
+  ui.loading.hidden = true;
+  ui.hud.hidden = false; ui.bar.hidden = false; ui.hint.hidden = false;
+  resize();
+  if (!landmarker) {
+    ui.statusText.textContent = 'Cargando modelo de manos…';
+    ui.status.classList.add('show');
+  }
+  if (!running) { running = true; requestAnimationFrame(loop); }
+  setTimeout(() => { ui.hint.style.opacity = '0.55'; }, 8000);
+}
+$('btnStart').addEventListener('click', begin);
+$('btnRetry').addEventListener('click', begin);
+
+// Empieza a descargar el modelo mientras el usuario lee la portada
+loadModel().catch(() => {});
+
+// =====================================================================
+//  DETECCIÓN DE DEDOS Y GESTOS
+// =====================================================================
+function detect(now) {
+  if (!landmarker || video.readyState < 2 || !video.videoWidth) return;
+  if (video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  let res;
+  try { res = landmarker.detectForVideo(video, now); }
+  catch (e) { console.warn(e); return; }
+  processHands(res.landmarks || [], now);
+}
+
+// Convierte a un espacio aproximadamente isotrópico (píxeles del video) para medir distancias
+function toVideoSpace(lms) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  return lms.map((p) => ({ x: p.x * vw, y: p.y * vh, z: (p.z || 0) * vw }));
+}
+
+function processHands(raw, now) {
+  const next = [];
+  const used = new Set();
+  for (const lms of raw) {
+    const pts = toVideoSpace(lms);
+    // Emparejar con la mano anterior más cercana (por la muñeca) para suavizar
+    let best = null, bestD = Infinity;
+    hands.forEach((h, i) => {
+      if (used.has(i)) return;
+      const d = Math.hypot(h.lm[0].x - pts[0].x, h.lm[0].y - pts[0].y);
+      if (d < bestD) { bestD = d; best = i; }
+    });
+    const vdiag = Math.hypot(video.videoWidth, video.videoHeight);
+    let h;
+    if (best !== null && bestD < vdiag * 0.25) {
+      used.add(best);
+      h = hands[best];
+      // Promedio exponencial adaptativo: más suave quieto, más ágil en movimientos rápidos
+      const alpha = clamp(0.35 + (bestD / vdiag) * 10, 0.35, 0.85);
+      for (let i = 0; i < 21; i++) {
+        const s = h.lm[i], p = pts[i];
+        s.x += (p.x - s.x) * alpha; s.y += (p.y - s.y) * alpha; s.z += (p.z - s.z) * alpha;
+      }
+    } else {
+      h = { lm: pts.map((p) => ({ ...p })), ext: [false, false, false, false, false], pinch: false, born: now };
+    }
+    classifyHand(h);
+    next.push(h);
+  }
+  hands = next;
+  afterHands(now);
+}
+
+// Decide qué dedos están extendidos (con histéresis para evitar parpadeo)
+function classifyHand(h) {
+  const L = h.lm;
+  const palm = dist3(L[0], L[9]) || 1;
+  h.palm = palm;
+  // Índice → meñique: la punta debe quedar bastante más lejos de la muñeca que la articulación PIP
+  const FINGERS = [[8, 6, 5], [12, 10, 9], [16, 14, 13], [20, 18, 17]];
+  FINGERS.forEach(([tip, pip], k) => {
+    const ratio = dist3(L[tip], L[0]) / (dist3(L[pip], L[0]) || 1);
+    const i = k + 1;
+    h.ext[i] = h.ext[i] ? ratio > 1.05 : ratio > 1.18;
+  });
+  // Pulgar: punta lejos de la base del dedo medio y más lejos del índice que la articulación IP
+  const tRatio = dist3(L[4], L[9]) / palm;
+  const outward = dist3(L[4], L[5]) > dist3(L[3], L[5]) * 1.05;
+  h.ext[0] = outward && (h.ext[0] ? tRatio > 0.72 : tRatio > 0.88);
+  h.count = h.ext.filter(Boolean).length;
+
+  // Pellizco: pulgar e índice muy juntos (y el índice no totalmente cerrado, para no confundir con un puño)
+  const pinchD = dist3(L[4], L[8]) / palm;
+  const indexOpen = dist3(L[8], L[0]) / (dist3(L[6], L[0]) || 1) > 0.95;
+  const wasPinch = h.pinch;
+  h.pinch = wasPinch ? pinchD < 0.42 : (pinchD < 0.26 && indexOpen);
+  h.pinchStart = !wasPinch && h.pinch;
+  h.pinchD = pinchD;
+
+  // Puño: ningún dedo extendido
+  const fourFolded = !h.ext[1] && !h.ext[2] && !h.ext[3] && !h.ext[4];
+  h.fist = fourFolded && !h.ext[0] && !h.pinch;
+}
+
+function afterHands(now) {
+  // ---- Figura en vivo: puntas de los dedos extendidos de ambas manos ----
+  const pts = [];
+  const tips = [];
+  for (const h of hands) {
+    h.screen = h.lm.map((p) => toScreen(p.x / video.videoWidth, p.y / video.videoHeight));
+    h.ext.forEach((on, i) => {
+      if (on) { const p = h.screen[TIPS[i]]; pts.push({ x: p.x, y: p.y }); tips.push({ ...p, finger: i }); }
+    });
+  }
+  const total = pts.length;
+  live = null;
+  if (total >= 1) {
+    const sorted = sortByAngle(pts);
+    const c = centroid(sorted);
+    const sides = total;
+    let size = 0;
+    if (sides >= 3) size = polygonArea(sorted) / (W * H);
+    else if (sides === 2) size = Math.pow(Math.hypot(sorted[0].x - sorted[1].x, sorted[0].y - sorted[1].y) / Math.hypot(W, H), 2) * 0.35;
+    live = {
+      pts: sorted, sides, cx: c.x, cy: c.y, size,
+      color: SIDE_COLORS[clamp(sides, 2, 10)] || '#ffffff',
+      wave: waveForSides(sides), freq: sides >= 2 ? noteFor(sides, c.y) : 0,
+    };
+  }
+  updateLiveAudio(live && live.sides >= 2 ? live : null);
+
+  // Historial (últimos ~600 ms) para recuperar la figura justo antes del pellizco
+  if (live && live.sides >= 2) liveHistory.push({ t: now, shape: live });
+  while (liveHistory.length && now - liveHistory[0].t > 600) liveHistory.shift();
+
+  // ---- Pellizco = soltar ----
+  if (hands.some((h) => h.pinchStart) && now - lastPinchRelease > PINCH_COOLDOWN_MS) {
+    // La figura con más vértices en los ~450 ms previos (antes de juntar los dedos)
+    let cand = null;
+    for (const e of liveHistory) {
+      if (now - e.t > 450) continue;
+      if (!cand || e.shape.sides > cand.sides || (e.shape.sides === cand.sides && e.shape.size > cand.size)) cand = e.shape;
+    }
+    if (cand) { releaseFigure(cand, now); lastPinchRelease = now; liveHistory = []; }
+  }
+
+  // ---- Puño durante 1 s = borrar ----
+  const fh = hands.find((h) => h.fist);
+  if (fh) {
+    const c = fh.screen[9];
+    if (!fist) fist = { start: now, x: c.x, y: c.y, fired: false };
+    fist.x = c.x; fist.y = c.y;
+    if (!fist.fired && now - fist.start >= FIST_HOLD_MS) {
+      fist.fired = true;
+      clearAll();
+    }
+  } else {
+    fist = null;
+  }
+
+  // ---- HUD ----
+  setHud('fingerCount', String(total));
+  setHud('shapeName', SHAPE_NAMES[clamp(total, 0, 10)]);
+  if (live && live.sides >= 2) ui.fingerCount.style.color = live.color;
+  else ui.fingerCount.style.color = '';
+  ui.fingerCount.style.textShadow = `0 0 10px ${live ? live.color : 'var(--neon)'}`;
+}
+
+function setHud(key, value) {
+  if (hudCache[key] === value) return;
+  hudCache[key] = value;
+  ui[key].textContent = value;
+}
+
+// =====================================================================
+//  FIGURAS FLOTANTES
+// =====================================================================
+function releaseFigure(shape, now) {
+  // Vértices relativos al centro (y reducidos si no caben en pantalla)
+  let rel = shape.pts.map((p) => ({ x: p.x - shape.cx, y: p.y - shape.cy }));
+  let r = 0;
+  for (const p of rel) r = Math.max(r, Math.hypot(p.x, p.y));
+  const maxR = Math.min(W, playBottom) * 0.42;
+  if (r > maxR) { const k = maxR / r; rel = rel.map((p) => ({ x: p.x * k, y: p.y * k })); r = maxR; }
+  if (r < 6) return;
+
+  const ang = Math.random() * Math.PI * 2;
+  const speed = 35 + Math.random() * 45;
+  const fig = {
+    rel, r, sides: shape.sides, color: shape.color, wave: shape.wave, freq: shape.freq,
+    x: shape.cx, y: shape.cy, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
+    a: 0, va: (Math.random() < 0.5 ? -1 : 1) * (0.25 + Math.random() * 0.5),
+    born: now, hitT: now, lastSound: 0, dying: 0,
+    vel: 0.12 + 0.3 * clamp(Math.sqrt(shape.size) * 2, 0, 1),
+  };
+  figures.push(fig);
+  // Máximo 15: desvanecer la más vieja
+  const alive = figures.filter((f) => !f.dying);
+  if (alive.length > MAX_FIGURES) alive[0].dying = now;
+
+  effects.push({ type: 'ring', x: fig.x, y: fig.y, r0: r, color: fig.color, t0: now, dur: 600 });
+  pluck(fig.freq, fig.wave, 0.45, (fig.x / W) * 2 - 1);
+  updateFigCount();
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
+function clearAll() {
+  const now = performance.now();
+  let any = false;
+  for (const f of figures) if (!f.dying) { f.dying = now; any = true; }
+  if (any) whoosh();
+  effects.push({ type: 'wipe', t0: now, dur: 700 });
+  updateFigCount();
+}
+
+function updateFigCount() {
+  setHud('figCount', `${figures.filter((f) => !f.dying).length}/${MAX_FIGURES}`);
+}
+
+function hitFigure(f, now, strength = 1) {
+  f.hitT = now;
+  if (now - f.lastSound < 120 || f.dying) return;
+  f.lastSound = now;
+  pluck(f.freq, f.wave, f.vel * strength, (f.x / W) * 2 - 1);
+}
+
+function worldVerts(f) {
+  const c = Math.cos(f.a), s = Math.sin(f.a);
+  return f.rel.map((p) => ({ x: f.x + p.x * c - p.y * s, y: f.y + p.x * s + p.y * c }));
+}
+
+function updateFigures(dt, now) {
+  for (const f of figures) {
+    if (f.dying) {
+      f.a += f.va * dt * 3;
+      continue;
+    }
+    f.x += f.vx * dt; f.y += f.vy * dt; f.a += f.va * dt;
+    // Rebote en los bordes (con los vértices reales tras la rotación)
+    const v = worldVerts(f);
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const p of v) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); }
+    let hit = false;
+    const top = 0, bottom = playBottom || H;
+    if (minX < 0 && f.vx < 0) { f.vx = -f.vx; f.x -= minX; hit = true; }
+    else if (maxX > W && f.vx > 0) { f.vx = -f.vx; f.x -= maxX - W; hit = true; }
+    if (minY < top && f.vy < 0) { f.vy = -f.vy; f.y -= minY - top; hit = true; }
+    else if (maxY > bottom && f.vy > 0) { f.vy = -f.vy; f.y -= maxY - bottom; hit = true; }
+    if (hit) { f.va = -f.va * 0.9 + (Math.random() - 0.5) * 0.2; hitFigure(f, now); }
+  }
+
+  // Choques entre figuras (círculos envolventes aproximados, choque elástico)
+  const live2 = figures.filter((f) => !f.dying);
+  for (let i = 0; i < live2.length; i++) {
+    for (let j = i + 1; j < live2.length; j++) {
+      const A = live2[i], B = live2[j];
+      const dx = B.x - A.x, dy = B.y - A.y;
+      const d = Math.hypot(dx, dy) || 0.001;
+      const minD = (A.r + B.r) * 0.78;
+      if (d >= minD) continue;
+      const nx = dx / d, ny = dy / d;
+      const rel = (A.vx - B.vx) * nx + (A.vy - B.vy) * ny;
+      // separar
+      const push = (minD - d) / 2;
+      A.x -= nx * push; A.y -= ny * push; B.x += nx * push; B.y += ny * push;
+      if (rel > 0) {
+        A.vx -= rel * nx; A.vy -= rel * ny; B.vx += rel * nx; B.vy += rel * ny;
+        const strength = clamp(rel / 60, 0.5, 1.2);
+        hitFigure(A, now, strength); hitFigure(B, now, strength);
+        effects.push({ type: 'spark', x: A.x + nx * A.r * 0.78, y: A.y + ny * A.r * 0.78, color: '#ffffff', t0: now, dur: 300 });
+      }
+    }
+  }
+
+  // Eliminar las que ya se desvanecieron
+  const before = figures.length;
+  figures = figures.filter((f) => !f.dying || now - f.dying < 700);
+  if (figures.length !== before) updateFigCount();
+  effects = effects.filter((e) => now - e.t0 < e.dur);
+}
+
+// =====================================================================
+//  DIBUJO
+// =====================================================================
+function drawPolygon(pts, color, { fillAlpha = 0.18, line = 3, glow = 22, alpha = 1 } = {}) {
+  if (pts.length < 2) return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  if (pts.length >= 3) {
+    ctx.closePath();
+    ctx.fillStyle = hexA(color, fillAlpha);
+    ctx.fill();
+  }
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.shadowColor = color; ctx.shadowBlur = glow;
+  ctx.strokeStyle = color; ctx.lineWidth = line;
+  ctx.stroke();
+  // núcleo blanco para el efecto neón
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = hexA('#ffffff', 0.7); ctx.lineWidth = Math.max(1, line * 0.35);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function hexA(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function glowDot(x, y, color, r = 9) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3);
+  g.addColorStop(0, '#ffffff');
+  g.addColorStop(0.18, color);
+  g.addColorStop(0.45, hexA(color, 0.35));
+  g.addColorStop(1, hexA(color, 0));
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(x, y, r * 3, 0, Math.PI * 2); ctx.fill();
+}
+
+function draw(now) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  // Figuras flotantes
+  for (const f of figures) {
+    const v = worldVerts(f);
+    let alpha = 1, scale = 1;
+    if (f.dying) {
+      const k = clamp((now - f.dying) / 700, 0, 1);
+      alpha = 1 - k; scale = 1 + k * 0.6;
+      for (const p of v) { p.x = f.x + (p.x - f.x) * scale; p.y = f.y + (p.y - f.y) * scale; }
+    } else {
+      alpha = clamp((now - f.born) / 250, 0, 1);
+    }
+    const hit = clamp(1 - (now - f.hitT) / 260, 0, 1);
+    drawPolygon(v, f.color, { fillAlpha: 0.12 + hit * 0.25, line: 2.5 + hit * 2.5, glow: 16 + hit * 24, alpha });
+  }
+
+  // Esqueleto tenue de la mano
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1.5;
+  for (const h of hands) {
+    if (!h.screen) continue;
+    ctx.beginPath();
+    for (const [a, b] of HAND_BONES) { ctx.moveTo(h.screen[a].x, h.screen[a].y); ctx.lineTo(h.screen[b].x, h.screen[b].y); }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Figura en vivo
+  if (live && live.sides >= 2) {
+    const pulse = 1 + 0.15 * Math.sin(now / 120);
+    drawPolygon(live.pts, live.color, { fillAlpha: 0.22, line: 3.5 * pulse, glow: 28 });
+  }
+
+  // Puntas de los dedos extendidos (un color por dedo)
+  for (const h of hands) {
+    if (!h.screen) continue;
+    h.ext.forEach((on, i) => {
+      if (!on) return;
+      const p = h.screen[TIPS[i]];
+      glowDot(p.x, p.y, FINGER_COLORS[i], 8);
+    });
+    // Indicador de pellizco
+    if (h.pinch) {
+      const a = h.screen[4], b = h.screen[8];
+      ctx.save();
+      ctx.strokeStyle = '#ffffff'; ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 14; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc((a.x + b.x) / 2, (a.y + b.y) / 2, 16, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // Progreso del puño
+  if (fist && !fist.fired) {
+    const k = clamp((now - fist.start) / FIST_HOLD_MS, 0, 1);
+    ctx.save();
+    ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+    ctx.beginPath(); ctx.arc(fist.x, fist.y, 38, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = '#ff4f7b'; ctx.shadowColor = '#ff4f7b'; ctx.shadowBlur = 16;
+    ctx.beginPath(); ctx.arc(fist.x, fist.y, 38, -Math.PI / 2, -Math.PI / 2 + k * Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+
+  // Efectos
+  for (const e of effects) {
+    const k = clamp((now - e.t0) / e.dur, 0, 1);
+    ctx.save();
+    if (e.type === 'ring') {
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = e.color; ctx.shadowColor = e.color; ctx.shadowBlur = 20; ctx.lineWidth = 3 * (1 - k) + 0.5;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r0 * (1 + k * 0.8), 0, Math.PI * 2); ctx.stroke();
+    } else if (e.type === 'spark') {
+      ctx.globalAlpha = 1 - k;
+      glowDot(e.x, e.y, '#ffffff', 6 * (1 + k));
+    } else if (e.type === 'wipe') {
+      ctx.globalAlpha = (1 - k) * 0.25;
+      ctx.fillStyle = '#ff4f7b';
+      ctx.fillRect(0, 0, W, H);
+    }
+    ctx.restore();
+  }
+}
+
+// =====================================================================
+//  BUCLE PRINCIPAL
+// =====================================================================
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (now - lastDetect >= DETECT_INTERVAL - 2) {
+    lastDetect = now;
+    detect(now);
+  }
+  updateFigures(dt, now);
+  draw(now);
+}
+
+// =====================================================================
+//  BOTONES
+// =====================================================================
+$('btnFlip').addEventListener('click', async () => {
+  const nextFacing = facing === 'user' ? 'environment' : 'user';
+  try {
+    await startCamera(nextFacing);
+    toast(nextFacing === 'user' ? 'Cámara frontal' : 'Cámara trasera');
+  } catch (e) {
+    console.error(e);
+    toast('No se pudo cambiar de cámara');
+    try { await startCamera(facing); } catch (err) { showCameraError(err); }
+  }
+});
+
+$('btnMute').addEventListener('click', () => { initAudio(); setMuted(!audio.muted); toast(audio.muted ? 'Sonido apagado' : 'Sonido encendido'); });
+
+$('btnClear').addEventListener('click', () => clearAll());
+
+$('btnPhoto').addEventListener('click', takePhoto);
+
+async function takePhoto() {
+  // Componer video (con el mismo recorte "cover" y espejo) + canvas de figuras
+  const out = document.createElement('canvas');
+  out.width = canvas.width; out.height = canvas.height;
+  const o = out.getContext('2d');
+  o.fillStyle = '#000'; o.fillRect(0, 0, out.width, out.height);
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (vw && vh) {
+    const s = Math.max(W / vw, H / vh) * DPR;
+    const dw = vw * s, dh = vh * s;
+    const dx = (out.width - dw) / 2, dy = (out.height - dh) / 2;
+    o.save();
+    if (facing === 'user') { o.translate(out.width, 0); o.scale(-1, 1); }
+    o.globalAlpha = 0.85;
+    o.drawImage(video, dx, dy, dw, dh);
+    o.restore();
+  }
+  o.drawImage(canvas, 0, 0);
+  // Firma discreta
+  o.font = `${14 * DPR}px -apple-system, sans-serif`;
+  o.fillStyle = 'rgba(255,255,255,0.6)';
+  o.textAlign = 'right';
+  o.fillText('Geometría Sonora', out.width - 16 * DPR, out.height - 16 * DPR);
+
+  ui.flash.classList.add('on');
+  requestAnimationFrame(() => requestAnimationFrame(() => ui.flash.classList.remove('on')));
+  pluck(C4 * 4, 'sine', 0.15);
+
+  const blob = await new Promise((r) => out.toBlob(r, 'image/png'));
+  if (!blob) { toast('No se pudo crear la imagen'); return; }
+  const name = `geometria-sonora-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.png`;
+  const file = new File([blob], name, { type: 'image/png' });
+  // En iPhone, la hoja de compartir permite "Guardar imagen" en Fotos
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: 'Geometría Sonora' }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  toast('Foto guardada');
+}
+
+let toastTimer = 0;
+function toast(msg) {
+  ui.toast.textContent = msg;
+  ui.toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 1600);
+}
+
+// Gancho de depuración para pruebas automatizadas (?debug)
+if (new URLSearchParams(location.search).has('debug')) {
+  window.__gs = { processHands, get figures() { return figures; }, get live() { return live; }, get hands() { return hands; }, clearAll };
+}
+
+// Evitar zoom con gestos en iOS
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+</script>
+</body>
+</html>
